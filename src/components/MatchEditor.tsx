@@ -10,14 +10,26 @@ export function MatchEditor({ match, initialDate, roster, busy, onSave, onClose,
   readOnly?: boolean; match?: Match; initialDate?: string; roster: Player[]; busy: boolean; onSave: (match: Match) => Promise<void>; onClose: () => void;
 }) {
   const [draft, setDraft] = useState<MatchDraft>(() => match ? { ...match, duration: String(match.duration), players: Object.fromEntries(match.players.map(item => [item.playerId, item.minutes === null ? '' : String(item.minutes)])) }
-    : { id: newMatchId(), date: initialDate ?? dateKey(new Date()), opponent: '', duration: '60', venue: 'home', played: false, players: {} });
+    : { id: newMatchId(), date: initialDate ?? dateKey(new Date()), opponent: '', duration: '60', venue: 'home', played: false, players: {}, captainId: null });
   const [error, setError] = useState('');
+  const [selectingCaptain, setSelectingCaptain] = useState(false);
   const locked = busy || readOnly;
   const candidates = roster.filter(player => !player.archivedAt || match?.players.some(entry => entry.playerId === player.id));
+  const calledPlayers = candidates.filter(player => Object.hasOwn(draft.players, player.id));
+  const captain = calledPlayers.find(player => player.id === draft.captainId);
   function toggle(playerId: string) {
-    const players = { ...draft.players };
-    if (Object.hasOwn(players, playerId)) delete players[playerId]; else players[playerId] = '';
-    setDraft({ ...draft, players });
+    setDraft(current => {
+      const players = { ...current.players };
+      if (Object.hasOwn(players, playerId)) {
+        delete players[playerId];
+        return { ...current, players, captainId: current.captainId === playerId ? null : current.captainId };
+      }
+      return { ...current, players: { ...players, [playerId]: '' } };
+    });
+  }
+  function selectCaptain(captainId: string | null) {
+    setDraft(current => ({ ...current, captainId }));
+    setSelectingCaptain(false);
   }
   async function save() {
     if (locked) return;
@@ -31,8 +43,24 @@ export function MatchEditor({ match, initialDate, roster, busy, onSave, onClose,
       <View style={s.fields}><View style={s.field}><Text style={s.label}>Fecha</Text><DateField label="Fecha del partido" value={draft.date} onChange={date => setDraft(current => ({ ...current, date }))} disabled={locked} /></View><View style={s.field}><Text style={s.label}>Duración (min)</Text><TextInput accessibilityLabel="Duración del partido" style={s.input} value={draft.duration} onChangeText={duration => setDraft({ ...draft, duration })} keyboardType="number-pad" maxLength={3} editable={!locked} /></View></View>
       <View style={s.fields}>{([{ value: 'home', label: 'Local' }, { value: 'away', label: 'Visitante' }] as const).map(item => <Pressable key={item.value} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: draft.venue === item.value }} style={s.secondary} disabled={locked} onPress={() => setDraft({ ...draft, venue: item.value })}><Text style={s.blue}>{draft.venue === item.value ? '● ' : '○ '}{item.label}</Text></Pressable>)}</View>
       <Pressable accessibilityRole="checkbox" accessibilityLabel="Partido disputado" accessibilityState={{ checked: draft.played }} style={s.secondary} disabled={locked} onPress={() => setDraft({ ...draft, played: !draft.played })}><Text style={s.blue}>{draft.played ? '☑' : '☐'} Partido disputado</Text></Pressable>
-      <Text style={s.text}>{readOnly ? 'Consulta la convocatoria y los minutos registrados. El equipo está archivado.' : 'Selecciona los convocados. Los minutos se contabilizan al marcar el partido como disputado. Un campo vacío queda pendiente; 0 indica que no jugó.'}</Text>
+      <Text style={s.text}>{readOnly ? 'El equipo está archivado. Solo puedes consultar el partido.' : 'Selecciona los convocados. Los minutos se contabilizan al marcar el partido como disputado. Un campo vacío queda pendiente; 0 indica que no jugó.'}</Text>
       <Text style={s.subtitle}>Convocatoria · {Object.keys(draft.players).length} jugadores</Text>
+      <View style={s.player}>
+        <Text style={s.label}>Capitán</Text>
+        {readOnly ? <Text style={s.text}>{captain ? `#${captain.number} ${captain.name}` : 'Sin anotar'}</Text> : <>
+          <Pressable accessibilityRole="button" accessibilityLabel={captain ? `Cambiar capitán, ${captain.name}` : 'Elegir capitán'} accessibilityState={{ expanded: selectingCaptain && calledPlayers.length > 0 }} style={s.secondary} disabled={locked || calledPlayers.length === 0} onPress={() => setSelectingCaptain(value => !value)}>
+            <Text style={s.blue}>{captain ? `#${captain.number} ${captain.name}` : 'Elegir capitán'}</Text>
+          </Pressable>
+          {calledPlayers.length === 0 && <Text style={s.small}>Convoca al menos a un jugador para elegir capitán.</Text>}
+          {selectingCaptain && calledPlayers.length > 0 && <View accessibilityRole="radiogroup" accessibilityLabel="Capitán entre los convocados">
+            {[{ id: null, label: 'Sin anotar' }, ...calledPlayers.map(player => ({ id: player.id, label: `#${player.number} ${player.name}` }))].map(option => (
+              <Pressable key={option.id ?? 'none'} accessibilityRole="radio" accessibilityState={{ checked: draft.captainId === option.id }} style={s.playerToggle} disabled={locked} onPress={() => selectCaptain(option.id)}>
+                <Text style={s.blue}>{draft.captainId === option.id ? '● ' : '○ '}{option.label}</Text>
+              </Pressable>
+            ))}
+          </View>}
+        </>}
+      </View>
       {candidates.length === 0 && <Text style={s.text}>Añade jugadores a la plantilla antes de preparar la convocatoria.</Text>}
       {candidates.map(player => {
         const selected = Object.hasOwn(draft.players, player.id);

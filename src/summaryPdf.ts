@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { summaryColumns } from './summaryDocument.ts';
+import { pendingCaptainsTitle, summaryColumns } from './summaryDocument.ts';
 import type { SummaryDocument } from './summaryDocument';
 import type { TrainingPdfAssets } from './trainingPdf';
 
@@ -8,7 +8,7 @@ export function createSummaryPdf(document: SummaryDocument, assets: TrainingPdfA
   pdf.addFileToVFS('InterSans.ttf', assets.font); pdf.addFont('InterSans.ttf', 'InterSans', 'normal');
   pdf.addFileToVFS('InterSans-Bold.ttf', assets.boldFont); pdf.addFont('InterSans-Bold.ttf', 'InterSans', 'bold');
   pdf.setProperties({ title: `Resumen · ${document.team}`, subject: document.period, author: 'Inter Playa Honda', creator: 'Inter Playa Honda' });
-  const left = 12, right = 285, bottom = 194, widths = [13, 67, 18, 16, 18, 20, 22, 25, 26, 26, 22];
+  const left = 12, right = 285, bottom = 194, widths = [13, 57, 17, 15, 17, 18, 20, 24, 24, 25, 23, 20];
   let y = 0;
   function text(value: string, size = 9, bold = false, color = '#17212D') {
     pdf.setFont('InterSans', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(color);
@@ -50,6 +50,12 @@ export function createSummaryPdf(document: SummaryDocument, assets: TrainingPdfA
   });
   y += 6;
   if (!document.rows.length) text('No hay jugadores para mostrar con este filtro.');
+  if (document.pendingCaptains.length) {
+    if (y + 12 > bottom) { pdf.addPage(); header(); }
+    text(pendingCaptainsTitle, 9, true);
+    for (const match of document.pendingCaptains) text(match, 8);
+    y += 3;
+  }
   for (const note of document.notes) text(note, 8, false, '#4F6880');
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {

@@ -95,7 +95,7 @@ La publicación del entorno de Codex y la publicación de esta web son operacion
 
 ## Resumen de asistencia
 
-La pestaña **Resumen** usa únicamente los datos del equipo que ya ha autorizado Supabase. No necesita nuevas tablas, migraciones ni permisos. Permite elegir fechas inclusivas, este mes, los últimos 30 días o todo el historial y mostrar/ocultar jugadores archivados. El filtro se conserva al cambiar de pestaña durante la sesión del equipo.
+La pestaña **Resumen** usa los datos del equipo que ya ha autorizado Supabase. Permite elegir fechas inclusivas, este mes, los últimos 30 días o todo el historial y mostrar u ocultar jugadores archivados. El filtro se conserva al cambiar de pestaña durante la sesión del equipo.
 
 El porcentaje es `presentes / (presentes + ausentes + justificadas) × 100`, sobre los registros completados de cada jugador. Las justificadas cuentan como no asistidas; las fechas futuras y los días sin marcar no entran en el cálculo. No se infieren ausencias a partir del calendario ni de las marcas de otros jugadores. Por eso el porcentaje refleja los datos completados, no una tasa definitiva sobre sesiones pendientes. Un jugador sin registros muestra **Sin datos**, que es distinto de una asistencia registrada del 0%. Se muestran también el número de registros y la explicación del cálculo. Actualmente hay una lista por equipo y día.
 
@@ -107,11 +107,15 @@ La pestaña **Partidos** incluye fecha, rival, local/visitante, duración propia
 
 Para usarlo con las cuentas reales, aplica una vez la [ampliación SQL de partidos](supabase/migrations/202611090002_matches.sql), siguiendo [la guía de Supabase](supabase/README.md#activar-partidos-y-minutos). La demo funciona con almacenamiento local sin ejecutar SQL. El resto de funciones de la cuenta no depende de que esta ampliación esté activada.
 
+Puedes elegir un capitán entre los convocados al crear o editar un partido. Para activar el guardado del capitán con cuentas reales, ejecuta [la migración de capitanes](supabase/migrations/202611260001_match_captains.sql) en el **SQL Editor** de Supabase después de activar partidos. Los partidos guardados antes de la migración empiezan sin capitán anotado.
+
 Se han probado el flujo de UI y la integración RPC con datos simulados, así como los permisos y las operaciones atómicas en PostgreSQL local. La activación y el guardado real en Supabase requieren la aplicación de la ampliación por el propietario del proyecto.
 
 ### Partidos dentro de Resumen
 
 Cada ficha de Resumen reúne ahora la asistencia a entrenamientos y los partidos jugados, minutos totales y media de minutos por partido. El mismo intervalo de fechas y filtro de archivados se aplica a ambos bloques. La media usa los minutos conocidos divididos entre los partidos con minutos positivos; las convocatorias con 0 minutos no aumentan el divisor. Si no hay participaciones con minutos registrados, la media muestra un guion. Los registros pendientes se señalan como cifras provisionales y no se convierten en ceros.
+
+**Veces como capitán** cuenta los partidos disputados del período. Pulsa **Todo** para consultar el historial completo. Puedes abrir cada partido disputado sin capitán desde la lista de pendientes del Resumen.
 
 Los partidos se vuelven a cargar al entrar en Resumen, por lo que las ediciones de la pestaña Partidos aparecen al regresar. Si la carga falla, se conserva la asistencia visible y se ofrece reintentar los partidos, sin mostrar estadísticas de partidos ficticiamente a cero. Esta mejora utiliza las tablas ya activadas y no requiere otra migración.
 

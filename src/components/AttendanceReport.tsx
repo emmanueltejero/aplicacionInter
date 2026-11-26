@@ -6,13 +6,13 @@ import { attendanceReport } from '../attendanceReport';
 import type { ReportFilters } from '../attendanceReport';
 import type { Match } from '../matches';
 import { matchTotals } from '../matches';
-import { summaryDocument } from '../summaryDocument';
+import { pendingCaptainsTitle, summaryDocument } from '../summaryDocument';
 import { exportSummary } from '../exportSummary';
 import type { SummaryExportMode } from '../exportSummary';
 
-export function AttendanceReport({ teamName, roster, register, filters, onChange, matches, matchesError, onRetryMatches }: {
+export function AttendanceReport({ teamName, roster, register, filters, onChange, matches, matchesError, onRetryMatches, onOpenMatch }: {
   teamName: string; roster: Player[]; register: Register; filters: ReportFilters; onChange: (filters: ReportFilters) => void;
-  matches: Match[] | null; matchesError: string; onRetryMatches: () => void;
+  matches: Match[] | null; matchesError: string; onRetryMatches: () => void; onOpenMatch: (id: string) => void;
 }) {
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
@@ -42,7 +42,7 @@ export function AttendanceReport({ teamName, roster, register, filters, onChange
   }
   return <View style={s.container}>
     <Text style={s.title}>Resumen por jugador</Text>
-    <Text style={s.description}>Entrenamientos, partidos jugados y minutos de cada jugador en el mismo período.</Text>
+    <Text style={s.description}>Entrenamientos, partidos, minutos y veces como capitán en el período seleccionado.</Text>
     <View style={s.shortcuts}>{([{ value: 'month', label: 'Este mes' }, { value: 'last30', label: 'Últimos 30 días' }, { value: 'all', label: 'Todo' }] as const).map(period => <Pressable key={period.value} accessibilityRole="button" style={s.shortcut} onPress={() => choosePeriod(period.value)}><Text style={s.blue}>{period.label}</Text></Pressable>)}</View>
     <View style={s.dateFields}>
       <View style={s.field}><Text style={s.label}>Desde</Text><TextInput accessibilityLabel="Resumen desde" style={s.input} value={filters.from} onChangeText={value => onChange({ ...filters, from: formatDateInput(value) })} placeholder="AAAA-MM-DD" placeholderTextColor="#718096" keyboardType="number-pad" maxLength={10} /></View>
@@ -59,6 +59,13 @@ export function AttendanceReport({ teamName, roster, register, filters, onChange
     {matches === null && !matchesError && <ActivityIndicator accessibilityLabel="Cargando estadísticas de partidos" color="#176BA0" />}
     {!!matchesError && <View style={s.matchesError}><Text accessibilityRole="alert" style={s.error}>{matchesError}</Text><Pressable accessibilityRole="button" style={s.shortcut} onPress={onRetryMatches}><Text style={s.blue}>Reintentar partidos</Text></Pressable></View>}
     {!!result.error && <Text accessibilityRole="alert" style={s.error}>{result.error}</Text>}
+    {result.games && !matchesError && <View style={s.card}>
+      <Text accessibilityRole="header" style={s.name}>{pendingCaptainsTitle}</Text>
+      {result.games.pendingCaptains.map(match => <Pressable key={match.id} accessibilityRole="button" style={s.shortcut} onPress={() => onOpenMatch(match.id)}>
+        <Text style={s.blue}>{match.date.split('-').reverse().join('/')} · {match.opponent} · {match.venue === 'home' ? 'Local' : 'Visitante'}</Text>
+      </Pressable>)}
+      {result.games.pendingCaptains.length === 0 && <Text style={s.description}>{result.games.matches ? 'Todos los partidos disputados del período tienen capitán anotado.' : 'No hay partidos disputados en este período.'}</Text>}
+    </View>}
     {report && <>
       <Text accessibilityLiveRegion="polite" style={s.caption}>{report.dates} fechas de entrenamiento · {report.totals.recorded} registros completados</Text>
       {report.totals.recorded === 0 && <Text style={s.empty}>Todavía no hay registros de entrenamiento en este período.</Text>}
@@ -78,6 +85,7 @@ export function AttendanceReport({ teamName, roster, register, filters, onChange
               { label: 'Partidos jugados', value: String(game.played) },
               { label: 'Minutos totales', value: game.called > 0 && game.called === game.pending ? '—' : game.minutes.toLocaleString('es-ES') },
               { label: 'Media min/partido', value: game.average === null ? '—' : game.average.toLocaleString('es-ES', { maximumFractionDigits: 1 }) },
+              { label: 'Veces como capitán', value: String(game.captain) },
             ].map(item => <View key={item.label} style={s.count} accessibilityLabel={`${item.label} de ${row.player.name}`}><Text style={s.gameValue}>{item.value}</Text><Text style={s.gameLabel}>{item.label}</Text></View>)}</View>
             {game.pending > 0 && <Text style={s.pending}>{game.pending} {game.pending === 1 ? 'partido con minutos pendientes' : 'partidos con minutos pendientes'} · cifras provisionales</Text>}
             {game.called === 0 && <Text style={s.archived}>Sin convocatorias registradas en este período.</Text>}

@@ -4,10 +4,11 @@ import type { ReportFilters } from './attendanceReport';
 import { matchTotals } from './matches.ts';
 import type { Match } from './matches';
 
-export const summaryColumns = ['Dorsal', 'Jugador', 'Registros', 'Asistidos', 'Ausencias', 'Justificadas', 'Asistencia %', 'Partidos jugados', 'Minutos totales', 'Media min/partido', 'Minutos pendientes'];
+export const summaryColumns = ['Dorsal', 'Jugador', 'Registros', 'Asistidos', 'Ausencias', 'Justificadas', 'Asistencia %', 'Partidos jugados', 'Minutos totales', 'Media min/partido', 'Minutos pendientes', 'Veces como capitán'];
+export const pendingCaptainsTitle = 'Partidos disputados sin capitán anotado';
 export type SummaryDocument = {
   team: string; period: string; asOf: string; archiveFilter: string; overview: string;
-  rows: string[][]; notes: string[];
+  rows: string[][]; pendingCaptains: string[]; notes: string[];
 };
 const displayDate = (date: string) => date.split('-').reverse().join('/');
 const decimal = (value: number) => value.toLocaleString('es-ES', { maximumFractionDigits: 1 });
@@ -26,8 +27,9 @@ export function summaryDocument(team: string, roster: Player[], register: Regist
       return [`#${row.player.number}`, `${row.player.name}${row.player.archivedAt ? ' (archivado)' : ''}`, String(row.recorded), String(row.present), String(row.absent), String(row.excused),
         row.percentage === null ? 'Sin datos' : `${decimal(row.percentage)}%`, String(game.played),
         game.called > 0 && game.called === game.pending ? '—' : game.minutes.toLocaleString('es-ES'), game.average === null ? '—' : decimal(game.average),
-        game.pending ? `${game.pending} ${game.pending === 1 ? 'partido' : 'partidos'}` : '—'];
+        game.pending ? `${game.pending} ${game.pending === 1 ? 'partido' : 'partidos'}` : '—', String(game.captain)];
     }),
+    pendingCaptains: games.pendingCaptains.map(match => `${displayDate(match.date)} · ${match.opponent} · ${match.venue === 'home' ? 'Local' : 'Visitante'}`),
     notes: [
       'Asistencia = asistidos ÷ registros completados del jugador. Las ausencias justificadas cuentan como no asistidas. Los días sin marcar y las fechas futuras no se contabilizan.',
       'La media de minutos usa los minutos conocidos divididos entre los partidos en los que el jugador participó con minutos positivos. Las convocatorias con 0 minutos y los minutos pendientes no entran en la media.',
@@ -50,5 +52,7 @@ export function summaryPrintHtml(document: SummaryDocument, crest: string): stri
   </style></head><body><header><img alt="Escudo del Inter Playa Honda" src="${escape(crest)}"><div><div class="club">INTER PLAYA HONDA</div><div>${escape(document.team)}</div></div></header><h1>Resumen por jugador</h1>
     <p>${escape(document.period)} · ${escape(document.archiveFilter)}</p><p>Fecha de corte: ${escape(document.asOf)} · Se excluyen fechas futuras.</p><p>${escape(document.overview)}</p>
     <table><thead><tr>${summaryColumns.map(column => `<th scope="col">${escape(column)}</th>`).join('')}</tr></thead><tbody>${document.rows.map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    ${document.rows.length ? '' : '<p>No hay jugadores para mostrar con este filtro.</p>'}<footer>${document.notes.map(note => `<p>${escape(note)}</p>`).join('')}<p>Inter Playa Honda · Resumen del equipo</p></footer></body></html>`;
+    ${document.rows.length ? '' : '<p>No hay jugadores para mostrar con este filtro.</p>'}
+    ${document.pendingCaptains.length ? `<section><h2>${pendingCaptainsTitle}</h2><ul>${document.pendingCaptains.map(match => `<li>${escape(match)}</li>`).join('')}</ul></section>` : ''}
+    <footer>${document.notes.map(note => `<p>${escape(note)}</p>`).join('')}<p>Inter Playa Honda · Resumen del equipo</p></footer></body></html>`;
 }
