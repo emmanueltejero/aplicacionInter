@@ -26,6 +26,7 @@ export interface ClubRepository {
   savePlayer(teamId: string, data: { name: string; number: number }, id?: string): Promise<Player>;
   archivePlayer(teamId: string, id: string, archived: boolean): Promise<Player>;
   mark(teamId: string, date: string, playerId: string, status: Attendance): Promise<void>;
+  markPresent(teamId: string, date: string, pending: string[], recorded: string[]): Promise<void>;
   clearAttendance(teamId: string, date: string, playerId: string): Promise<void>;
 }
 const DEMO_TEAM = 'demo-team';
@@ -70,6 +71,16 @@ export const demoRepository: ClubRepository = {
     const { roster, register } = await this.load(teamId);
     if (!roster.some(player => player.id === playerId && !player.archivedAt)) throw new Error('Jugador no activo.');
     await AsyncStorage.setItem(ATTENDANCE_KEY, JSON.stringify({ ...register, [date]: { ...register[date], [playerId]: status } }));
+  },
+  async markPresent(teamId, date, pending, recorded) {
+    const { roster, register } = await this.load(teamId);
+    const active = new Set(roster.filter(player => !player.archivedAt).map(player => player.id));
+    const day = { ...register[date] };
+    for (const id of [...pending, ...recorded]) {
+      if (!active.has(id)) throw new Error('Jugador no activo.');
+      day[id] = 'present';
+    }
+    await AsyncStorage.setItem(ATTENDANCE_KEY, JSON.stringify({ ...register, [date]: day }));
   },
   async clearAttendance(teamId, date, playerId) {
     const { roster, register } = await this.load(teamId);
@@ -144,6 +155,20 @@ export function remoteRepository(client: SupabaseClient): ClubRepository {
       const result = await client.from('attendance').update({ status }).eq('team_id', teamId)
         .eq('player_id', playerId).eq('training_date', date).select('player_id').single();
       check(result.error); if (!result.data) throw new Error('No se pudo actualizar la asistencia.');
+    },
+    async markPresent(teamId, date, pending, recorded) {
+      if (pending.length) {
+        const rows = pending.map(player_id => ({ team_id: teamId, training_date: date, player_id, status: 'present' }));
+        const { error } = await client.from('attendance').insert(rows);
+        if (error?.code === '23505') throw new Error('La asistencia ha cambiado. Revisa la lista y vuelve a intentarlo.');
+        check(error);
+      }
+      if (recorded.length) {
+        const { data, error } = await client.from('attendance').update({ status: 'present' })
+          .eq('team_id', teamId).eq('training_date', date).in('player_id', recorded).select('player_id');
+        check(error);
+        if (data?.length !== recorded.length) throw new Error('No se pudo actualizar toda la lista.');
+      }
     },
     async clearAttendance(teamId, date, playerId) {
       const result = await client.from('attendance').delete().eq('team_id', teamId)

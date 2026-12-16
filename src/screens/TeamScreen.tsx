@@ -86,6 +86,22 @@ export default function TeamScreen({ team, teams, repository, onLeave, isAdmin =
   async function mark(playerId: string, value: Attendance) {
     await mutate(() => repository.mark(team.id, key, playerId, value));
   }
+  const pendingIds = activePlayers.filter(player => !day[player.id]).map(player => player.id);
+  const recordedIds = activePlayers.filter(player => day[player.id] && day[player.id] !== 'present').map(player => player.id);
+  const allPresent = !pendingIds.length && !recordedIds.length;
+
+  function markAllPresent() {
+    void mutate(async () => {
+      try {
+        await repository.markPresent(team.id, key, pendingIds, recordedIds);
+      } catch (cause) {
+        // The insert may have succeeded before the update failed.
+        await load();
+        throw cause;
+      }
+    }).catch(() => {});
+  }
+
   async function savePlayer(data: { name: string; number: number }, id?: string) {
     await mutate(() => repository.savePlayer(team.id, data, id));
     setEditor(null);
@@ -128,6 +144,12 @@ export default function TeamScreen({ team, teams, repository, onLeave, isAdmin =
           <AttendanceDateSearch key={key} date={date} disabled={saving} onSelect={selectDate} />
           {loading ? <ActivityIndicator style={styles.loader} color="#176BA0" accessibilityLabel="Cargando asistencia" /> : loadError ? <View style={styles.error}><Text>No se pudo cargar el equipo. No se han sobrescrito los datos.</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }}><Text style={styles.today}>Reintentar</Text></Pressable></View> : <>
             <View style={styles.stats}>{[{ label: 'Presentes', count: counts.present, color: '#176BA0' }, { label: 'Ausentes', count: counts.absent, color: '#A52D38' }, { label: 'Justificados', count: counts.excused, color: '#855A0D' }].map(stat => <View key={stat.label} style={styles.stat}><Text style={[styles.statNumber, { color: stat.color }]}>{stat.count}</Text><Text style={styles.statLabel}>{stat.label}</Text></View>)}</View>
+            {!readOnly && activePlayers.length > 0 && (
+              <Pressable accessibilityRole="button" disabled={saving || allPresent} onPress={markAllPresent}
+                style={[styles.primary, (saving || allPresent) && { opacity: 0.6 }]}>
+                <Text style={styles.primaryText}>Han venido todos</Text>
+              </Pressable>
+            )}
             <View style={styles.listHeading}><Text style={styles.muted}>{counts.pending ? `${counts.pending} pendientes de marcar` : 'Lista completada'}</Text><Text accessibilityLiveRegion="polite" style={styles.small}>{saving ? 'Guardando…' : error ? 'Revisa el aviso' : repository.demo ? 'Guardado local' : 'Datos del servidor'}</Text></View>
             <View style={styles.list}>{attendancePlayers.map(player => <View key={player.id} style={styles.playerRow}>
               <View style={styles.playerIdentity}><View style={styles.number}><Text style={styles.numberText}>{player.number}</Text></View><View><Text style={styles.playerName}>{player.name}</Text><Text style={styles.playerStatus}>{player.archivedAt ? 'Archivado · registro histórico' : options.find(option => option.value === day[player.id])?.label ?? 'Sin marcar'}</Text></View></View>
