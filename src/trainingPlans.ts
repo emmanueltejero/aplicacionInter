@@ -96,3 +96,11 @@ export function parseTrainingPlans(value: string | null): TrainingPlan[] {
   }
   return parsed as TrainingPlan[];
 }
+
+export function seasonStart(date: string) {
+  return Number(date.slice(0, 4)) - (date.slice(5, 7) < '07' ? 1 : 0);
+}
+
+export function seasonDates(year: number) {
+  return { from: year + '-07-01', to: (year + 1) + '-06-30' };
+}

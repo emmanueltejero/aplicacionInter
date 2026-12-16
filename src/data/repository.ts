@@ -16,6 +16,7 @@ import type { Team } from '../teams';
 export type { Team } from '../teams';
 export type TeamData = { roster: Player[]; register: Register };
 export interface ClubRepository {
+  storageUsage?: () => Promise<import('../storageUsage').StorageUsage>;
   readonly demo: boolean;
   readonly matches: MatchesRepository;
   readonly exercises: ExercisesRepository;
@@ -114,6 +115,14 @@ async function allRows<Row>(page: (start: number, end: number) => PromiseLike<{ 
 export function remoteRepository(client: SupabaseClient): ClubRepository {
   return {
     demo: false,
+    async storageUsage() {
+      const { data, error } = await client.rpc('club_storage_usage');
+      if (error?.code === 'PGRST202' || error?.code === '42883') throw new Error('setup');
+      check(error);
+      if (!data || ![data.databaseBytes, data.filesBytes].every(n => Number.isFinite(n) && n >= 0)
+        || ![data.databaseLimitMB, data.filesLimitMB].every(n => Number.isFinite(n) && n > 0)) throw new Error('Datos no disponibles.');
+      return data;
+    },
     matches: remoteMatchesRepository(client),
     exercises: remoteExercisesRepository(client),
     training: remoteTrainingRepository(client),

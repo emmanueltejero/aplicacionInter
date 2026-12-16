@@ -15,17 +15,20 @@ export function TeamCalendar({ teamId, date, register, matchesRepository, traini
   readOnly?: boolean; teamId: string; date: string; register: Register; matchesRepository: MatchesRepository; trainingRepository: TrainingRepository;
   onDateChange: (date: string) => void; onAttendance: () => void; onTraining: (id?: string) => void; onMatch: (id?: string) => void;
 }) {
-  const [data, setData] = useState<{ plans: TrainingPlan[]; matches: Match[]; plansError: string; matchesError: string } | null>(null);
+  const month = date.slice(0, 7);
+  const [loaded, setData] = useState<{ month: string; plans: TrainingPlan[]; matches: Match[]; plansError: string; matchesError: string } | null>(null);
+  const data = loaded?.month === month ? loaded : null;
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    Promise.allSettled([trainingRepository.load(teamId), matchesRepository.load(teamId)]).then(([plans, matches]) => {
-      if (active) setData({ plans: plans.status === 'fulfilled' ? plans.value : [], matches: matches.status === 'fulfilled' ? matches.value : [],
+    const days = calendarMonth(month + '-01').flat().filter(Boolean);
+    Promise.allSettled([trainingRepository.load(teamId, { from: month + '-01', to: days[days.length - 1]!, includeArchived: false }), matchesRepository.load(teamId)]).then(([plans, matches]) => {
+      if (active) setData({ month, plans: plans.status === 'fulfilled' ? plans.value : [], matches: matches.status === 'fulfilled' ? matches.value : [],
         plansError: plans.status === 'rejected' ? 'No se pudieron cargar los entrenamientos. Pulsa Actualizar calendario para reintentar.' : '',
         matchesError: matches.status === 'rejected' ? 'No se pudieron cargar los partidos. Pulsa Actualizar calendario para reintentar.' : '' });
     });
     return () => { active = false; };
-  }, [teamId, trainingRepository, matchesRepository, attempt]);
+  }, [teamId, trainingRepository, matchesRepository, attempt, month]);
   const events = useMemo(() => teamCalendarEvents(teamId, data?.plans ?? [], data?.matches ?? []), [teamId, data]);
   const selected = calendarDate(date)!;
   const today = dateKey(new Date()), previous = moveCalendarMonth(date, -1), next = moveCalendarMonth(date, 1);

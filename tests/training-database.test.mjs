@@ -23,6 +23,21 @@ test('team training plans authorize atomic saves and preserve exercise snapshots
       insert into public.exercises(id,created_by,title,description,categories,duration,min_players,max_players,space_length,space_width,materials)
       values ('${id(100)}','${id(3)}','Rondo','Conservar el balón',array['Posesión'],12,6,12,15,20,'[{"name":"Conos","quantity":4}]'),
       ('${id(200)}','${id(2)}','Finalización','Remate',array['Finalización'],18,8,16,30,20,'[{"name":"Conos","quantity":8}]');`);
+    await t.test('only active admins can read aggregate storage', async () => {
+      await db.exec(`create schema storage; create table storage.objects(metadata jsonb);
+        insert into storage.objects values ('{"size":200}'),('{"size":"10"}');`);
+      await db.exec(readFileSync(new URL('../supabase/migrations/202611270001_club_storage.sql', import.meta.url), 'utf8'));
+      const query = 'select public.club_storage_usage() as usage';
+      await db.exec('set role anon');
+      await assert.rejects(db.query(query), /permission denied/);
+      await user(2);
+      await assert.rejects(db.query(query), /Solo administradores/);
+      await user(1);
+      const { usage } = (await db.query(query)).rows[0];
+      assert.equal(usage.filesBytes, 210);
+      assert.ok(usage.databaseBytes > 0);
+      await db.exec('reset role');
+    });
     async function user(n) { await db.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${id(n)}',false)`); }
     async function save({ plan = 500, team = 10, revision = 0, date = '2026-11-10', title = 'Plan diario', players = 10, notes = '', entries = [entry(), entry(2000, 200, 18)], archived = false } = {}) {
       const result = await db.query('select public.save_training_plan($1::uuid,$2::uuid,$3::integer,$4::date,$5,$6::integer,$7,$8::jsonb,$9::boolean) as plan',

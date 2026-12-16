@@ -1,12 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cloneTrainingPlan, entryFromExercise, parseTrainingPlans, trainingDraft, validateTraining, validateTrainingCopy } from '../trainingPlans';
+import { filterTrainingPlans, cloneTrainingPlan, entryFromExercise, parseTrainingPlans, trainingDraft, validateTraining, validateTrainingCopy } from '../trainingPlans';
 import type { TrainingCopy, TrainingPlan, TrainingSave } from '../trainingPlans';
 import { newRecordId } from '../recordId';
 import { demoExercisesRepository } from './exercisesRepository';
 
+export type TrainingQuery = {
+  from: string; to: string; includeArchived: boolean;
+  offset?: number; limit?: number; ascending?: boolean; id?: string;
+};
+
 export interface TrainingRepository {
-  load(teamId: string): Promise<TrainingPlan[]>;
+  load(teamId: string, query?: TrainingQuery): Promise<TrainingPlan[]>;
   save(teamId: string, request: TrainingSave): Promise<TrainingPlan>;
   copy(teamId: string, request: TrainingCopy): Promise<TrainingPlan>;
 }
@@ -19,9 +24,15 @@ export class TrainingCopySetupRequired extends Error {
 const storageKey = '@inter-playa-honda/demo-training-plans/v1';
 function requireDemoTeam(teamId: string) { if (teamId !== 'demo-team') throw new Error('Equipo no disponible.'); }
 export const demoTrainingRepository: TrainingRepository = {
-  async load(teamId) {
+  async load(teamId, query) {
     requireDemoTeam(teamId);
-    return parseTrainingPlans(await AsyncStorage.getItem(storageKey));
+    const plans = parseTrainingPlans(await AsyncStorage.getItem(storageKey));
+    if (!query) return plans;
+    const rows = filterTrainingPlans(plans, query.from, query.to, query.includeArchived)
+      .filter(plan => !query.id || plan.id === query.id);
+    if (query.ascending) rows.sort((a, b) => a.date.localeCompare(b.date));
+    const offset = query.offset ?? 0;
+    return rows.slice(offset, query.limit ? offset + query.limit : undefined);
   },
   async save(teamId, request) {
     requireDemoTeam(teamId);
@@ -77,15 +88,22 @@ function fromRemote(row: RemotePlan): TrainingPlan {
 }
 export function remoteTrainingRepository(client: SupabaseClient): TrainingRepository {
   return {
-    async load(teamId) {
+    async load(teamId, query) {
       const plans: TrainingPlan[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const result = await client.from('training_plans').select('id,team_id,created_by,revision,archived_at,training_date,title,player_count,notes,entries')
-          .eq('team_id', teamId).order('training_date', { ascending: false }).order('id').range(offset, offset + 499);
+      const size = query?.limit ?? 500;
+      for (let offset = query?.offset ?? 0; ; offset += size) {
+        let request = client.from('training_plans').select('id,team_id,created_by,revision,archived_at,training_date,title,player_count,notes,entries')
+          .eq('team_id', teamId);
+        if (query?.from) request = request.gte('training_date', query.from);
+        if (query?.to) request = request.lte('training_date', query.to);
+        if (query?.id) request = request.eq('id', query.id);
+        if (query && !query.includeArchived) request = request.is('archived_at', null);
+        const result = await request.order('training_date', { ascending: !!query?.ascending })
+          .order('title').order('id').range(offset, offset + size - 1);
         check(result.error);
         const rows = (result.data ?? []) as RemotePlan[];
         plans.push(...rows.map(fromRemote));
-        if (rows.length < 500) return plans;
+        if (query?.limit || rows.length < size) return plans;
       }
     },
     async save(teamId, request) {

@@ -5,7 +5,7 @@ import { calendarDate } from '../teamCalendar';
 import { ExerciseMedia } from './ExerciseMedia';
 import { dateKey, formatDateInput } from '../domain';
 import type { TrainingCopy, TrainingPlan, TrainingSave } from '../trainingPlans';
-import { filterTrainingPlans, trainingTotals } from '../trainingPlans';
+import { filterTrainingPlans, seasonDates, seasonStart, trainingTotals } from '../trainingPlans';
 import type { TrainingRepository } from '../data/trainingRepository';
 import { TrainingSetupRequired } from '../data/trainingRepository';
 import type { ExercisesRepository } from '../data/exercisesRepository';
@@ -15,6 +15,7 @@ import { TrainingTotals } from './TrainingTotals';
 import { TrainingCopyDialog } from './TrainingCopyDialog';
 import { trainingStyles as s } from './trainingStyles';
 
+const pageSize = 20;
 const setupUrl = 'https://github.com/emmanueltejero/aplicacionInter/blob/main/supabase/migrations/202611100002_training_plans.sql';
 export function TrainingPlansPanel({ teamId, teamName, teamCategory, initialPlayers, repository, exercisesRepository, onBusyChange, readOnly = false }: {
   readOnly?: boolean; teamId: string; teamName: string; teamCategory?: ExerciseTeamCategory | null; initialPlayers: number; repository: TrainingRepository; exercisesRepository: ExercisesRepository; onBusyChange: (busy: boolean) => void;
@@ -33,13 +34,46 @@ export function TrainingPlansPanel({ teamId, teamName, teamCategory, initialPlay
   const detail = detailState ?? plans?.find(item => item.id === training_id) ?? null;
   const [copySource, setCopySource] = useState<TrainingPlan | null>(null);
   const [notice, setNotice] = useState('');
-  const [filters, setFilters] = useState(() => ({ from: initialDate ? dateKey(initialDate) : dateKey(new Date()), to: initialDate ? dateKey(initialDate) : '', includeArchived: false }));
+  const today = dateKey(new Date());
+  const [filters, updateFilters] = useState(() => ({ from: initialDate ? dateKey(initialDate) : '', to: initialDate ? dateKey(initialDate) : today, includeArchived: false }));
+  const [page, setPage] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const requestKey = JSON.stringify([teamId, filters, training_id, page, attempt]);
+  const [loadedKey, setLoadedKey] = useState('');
+  const loading = requestKey !== loadedKey;
+  const ascending = !!filters.from && !filters.to;
+  const season = seasonStart(filters.from || filters.to || today);
+  const inSeason = filters.from === seasonDates(season).from && filters.to === seasonDates(season).to;
+  function setFilters(next: typeof filters) {
+    if (training_id) closeDetail();
+    setPage(0);
+    updateFilters(next);
+  }
+  function showSeason(year: number) {
+    setFilters({ ...filters, ...seasonDates(year) });
+  }
+  let filterError = '';
+  try { filterTrainingPlans([], filters.from, filters.to, filters.includeArchived); }
+  catch (cause) { filterError = cause instanceof Error ? cause.message : 'Revisa las fechas.'; }
+
   useEffect(() => {
+    if (filterError) return;
     let active = true;
-    repository.load(teamId).then(data => { if (active) { setPlans(data); setLoadError(null); } })
-      .catch(cause => { if (active) setLoadError(cause instanceof Error ? cause : new Error('No se pudieron cargar los entrenamientos.')); });
+    const query = training_id
+      ? { id: training_id, from: '', to: '', includeArchived: true, limit: 1 }
+      : { ...filters, ascending, offset: page * pageSize, limit: pageSize + 1 };
+    repository.load(teamId, query).then(data => {
+      if (!active) return;
+      if (!training_id && page && !data.length) { setPage(page - 1); return; }
+      setLoadedKey(requestKey);
+      setPlans(data.slice(0, pageSize));
+      setHasNext(data.length > pageSize);
+      setLoadError(null);
+    }).catch(cause => {
+      if (active) setLoadError(cause instanceof Error ? cause : new Error('No se pudieron cargar los entrenamientos.'));
+    });
     return () => { active = false; };
-  }, [repository, teamId, attempt]);
+  }, [repository, teamId, attempt, filters, filterError, page, ascending, training_id, requestKey]);
   function closeEditor() { setEditor(null); router.setParams({ create_training: undefined }); }
   function closeDetail() { setDetail(null); router.setParams({ training_id: undefined }); }
   async function save(request: TrainingSave) {
@@ -49,7 +83,7 @@ export function TrainingPlansPanel({ teamId, teamName, teamCategory, initialPlay
     try {
       const saved = await repository.save(teamId, request);
       setPlans(current => current?.some(item => item.id === saved.id) ? current.map(item => item.id === saved.id ? saved : item) : [...(current ?? []), saved]);
-      closeEditor(); closeDetail();
+      closeEditor(); closeDetail(); setAttempt(value => value + 1);
     } catch (cause) { const message = cause instanceof Error ? cause.message : 'No se pudo guardar el entrenamiento.'; setError(message); throw new Error(message); }
     finally { locked.current = false; setBusy(false); onBusyChange(false); }
   }
@@ -88,22 +122,30 @@ export function TrainingPlansPanel({ teamId, teamName, teamCategory, initialPlay
     <Pressable accessibilityRole="button" style={s.primary} onPress={refresh}><Text style={s.white}>Reintentar entrenamientos</Text></Pressable>{!!error && <Text style={s.error}>{error}</Text>}
   </View>;
   if (!plans) return <ActivityIndicator accessibilityLabel="Cargando entrenamientos" color="#176BA0" />;
-  let selected: TrainingPlan[] | null = null, filterError = '';
-  try { selected = filterTrainingPlans(plans, filters.from, filters.to, filters.includeArchived); }
-  catch (cause) { filterError = cause instanceof Error ? cause.message : 'Revisa las fechas.'; }
+  const selected = loading || filterError ? null : plans;
   return <View style={s.container}>
     <Text style={s.title}>Entrenamientos del equipo</Text>
     <Text style={s.text}>Prepara el plan del día con ejercicios de la biblioteca compartida. Los entrenadores de este equipo y los administradores pueden consultarlo y editarlo.</Text>
     <Pressable accessibilityRole="button" style={s.primary} disabled={busy || readOnly} onPress={() => { setError(''); setEditor({}); }}><Text style={s.white}>Crear entrenamiento</Text></Pressable>
+    <View style={s.controls}>
+      <Pressable accessibilityRole="button" style={s.secondary} onPress={() => setFilters({ ...filters, from: '', to: today })}><Text style={s.blue}>Recientes</Text></Pressable>
+      <Pressable accessibilityRole="button" style={s.secondary} onPress={() => showSeason(seasonStart(today))}><Text style={s.blue}>Temporada actual</Text></Pressable>
+    </View>
+    <View style={s.controls}>
+      <Pressable accessibilityRole="button" style={s.secondary} onPress={() => showSeason((inSeason ? season : seasonStart(today)) - 1)}><Text style={s.blue}>‹ Anterior</Text></Pressable>
+      <Text style={s.label}>{inSeason ? 'Temporada ' + season + '/' + (season + 1) : 'Temporadas'}</Text>
+      <Pressable accessibilityRole="button" style={s.secondary} onPress={() => showSeason((inSeason ? season : seasonStart(today)) + 1)}><Text style={s.blue}>Siguiente ›</Text></Pressable>
+    </View>
     <View style={s.controls}><Pressable accessibilityRole="button" style={s.secondary} onPress={() => setFilters({ ...filters, from: dateKey(new Date()), to: dateKey(new Date()) })}><Text style={s.blue}>Hoy</Text></Pressable><Pressable accessibilityRole="button" style={s.secondary} onPress={() => setFilters({ ...filters, from: dateKey(new Date()), to: '' })}><Text style={s.blue}>Próximos</Text></Pressable><Pressable accessibilityRole="button" style={s.secondary} onPress={() => setFilters({ ...filters, from: '', to: '' })}><Text style={s.blue}>Todos</Text></Pressable></View>
     <View style={s.fields}><View style={s.field}><Text style={s.label}>Desde</Text><TextInput accessibilityLabel="Entrenamientos desde" style={s.input} value={filters.from} onChangeText={value => setFilters({ ...filters, from: formatDateInput(value) })} placeholder="AAAA-MM-DD" keyboardType="number-pad" maxLength={10} /></View><View style={s.field}><Text style={s.label}>Hasta</Text><TextInput accessibilityLabel="Entrenamientos hasta" style={s.input} value={filters.to} onChangeText={value => setFilters({ ...filters, to: formatDateInput(value) })} placeholder="AAAA-MM-DD" keyboardType="number-pad" maxLength={10} /></View></View>
     <Pressable accessibilityRole="checkbox" accessibilityLabel="Incluir entrenamientos archivados" accessibilityState={{ checked: filters.includeArchived }} style={s.secondary} onPress={() => setFilters({ ...filters, includeArchived: !filters.includeArchived })}><Text style={s.blue}>{filters.includeArchived ? '☑' : '☐'} Incluir archivados</Text></Pressable>
     <Pressable accessibilityRole="button" style={s.secondary} disabled={busy} onPress={refresh}><Text style={s.blue}>Actualizar entrenamientos</Text></Pressable>
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{!!filterError && <Text accessibilityRole="alert" style={s.error}>{filterError}</Text>}
-    {!!training_id && !plans.some(item => item.id === training_id) && <Text accessibilityRole="alert" style={s.error}>Este entrenamiento ya no está disponible en este equipo. Vuelve al calendario y actualízalo.</Text>}
+    {loading && !filterError && <ActivityIndicator accessibilityLabel="Consultando entrenamientos" />}
+    {!!training_id && !loading && !plans.some(item => item.id === training_id) && <Text accessibilityRole="alert" style={s.error}>Este entrenamiento ya no está disponible en este equipo. Vuelve al calendario y actualízalo.</Text>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.blue}>{notice}</Text>}
     {busy && !editor && !copySource && <ActivityIndicator accessibilityLabel="Procesando entrenamiento" color="#176BA0" />}
-    {selected && <><Text accessibilityLiveRegion="polite" style={s.small}>{selected.length} {selected.length === 1 ? 'entrenamiento' : 'entrenamientos'}</Text>{selected.length === 0 && <Text style={s.text}>{plans.length ? 'No hay entrenamientos con estos filtros.' : 'Todavía no hay planes. Crea el primero con los ejercicios de la biblioteca.'}</Text>}
+    {selected && <><Text accessibilityLiveRegion="polite" style={s.small}>Página {page + 1} · {selected.length} {selected.length === 1 ? 'entrenamiento' : 'entrenamientos'}</Text>{selected.length === 0 && <Text style={s.text}>No hay entrenamientos con estos filtros.</Text>}
       {selected.map(plan => {
         const totals = trainingTotals(plan.entries, plan.playerCount);
         return <View key={plan.id} style={s.card} accessibilityLabel={`Entrenamiento ${plan.title}`}>
@@ -115,6 +157,10 @@ export function TrainingPlansPanel({ teamId, teamName, teamCategory, initialPlay
           {exportButtons(plan)}
         </View>;
       })}
+      <View style={s.controls}>
+        {page > 0 && <Pressable accessibilityRole="button" style={s.secondary} disabled={busy} onPress={() => setPage(page - 1)}><Text style={s.blue}>Página anterior</Text></Pressable>}
+        {hasNext && <Pressable accessibilityRole="button" style={s.secondary} disabled={busy} onPress={() => setPage(page + 1)}><Text style={s.blue}>Siguiente página</Text></Pressable>}
+      </View>
     </>}
     {editor && <TrainingEditor key={editor.plan?.id ?? 'new'} plan={editor.plan} initialDate={initialDate ? dateKey(initialDate) : undefined} initialPlayers={initialPlayers} recommendedCategory={teamCategory} exercisesRepository={exercisesRepository} busy={busy} onSave={async request => { await save(request); setFilters({ from: request.date, to: request.date, includeArchived: request.archived }); }} onClose={closeEditor} />}
     {copySource && <TrainingCopyDialog key={copySource.id} source={copySource} busy={busy} onCopy={copy} onClose={() => setCopySource(null)} />}

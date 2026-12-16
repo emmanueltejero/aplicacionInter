@@ -87,3 +87,15 @@ test('duplicates are independent active plans with fresh block IDs and historica
   assert.throws(() => cloneTrainingPlan({ ...original, revision: 2 }, request, 'coach', () => id(400)));
   for (const patch of [{ id: original.id }, { date: '2026-02-30' }, { date: '0000-01-01' }, { title: '' }, { sourceRevision: 0 }]) assert.throws(() => validateTrainingCopy({ ...request, ...patch }));
 });
+
+test('season boundaries and usage alerts', async () => {
+  const { seasonDates, seasonStart } = await import('../src/trainingPlans.ts');
+  const { usageLevel } = await import('../src/storageUsage.ts');
+  assert.equal(seasonStart('2026-06-30'), 2025);
+  assert.equal(seasonStart('2026-07-01'), 2026);
+  assert.deepEqual(seasonDates(2025), { from: '2025-07-01', to: '2026-06-30' });
+  assert.equal(usageLevel(399999999, 500).warning, '');
+  assert.match(usageLevel(400000000, 500).warning, /20 %/);
+  assert.match(usageLevel(450000000, 500).warning, /10 %/);
+  assert.match(usageLevel(500000000, 500).warning, /alcanzado/);
+});

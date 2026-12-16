@@ -12,6 +12,7 @@ import { describeAuthFailure } from '../authError';
 import { hasRecoveryIntent, PASSWORD_RECOVERY_REDIRECT } from '../passwordRecovery';
 import PasswordResetScreen from './PasswordResetScreen';
 import { ExercisesLibrary } from '../components/ExercisesLibrary';
+import { StoragePanel } from '../components/StoragePanel';
 import { UsersPanel } from '../components/UsersPanel';
 
 export default function EntryScreen() {
@@ -143,6 +144,7 @@ function TeamHub({ repository, onLeave }: { repository: ClubRepository; onLeave:
   if (view === 'users') return <SafeAreaView style={s.safe}><ScrollView contentContainerStyle={s.libraryContent}>
     <Text style={s.title}>Inter Playa Honda</Text>
     <Pressable accessibilityRole="button" disabled={libraryBusy} style={s.secondary} onPress={() => router.setParams({ view: 'attendance' })}><Text style={s.link}>Volver al equipo</Text></Pressable>
+    {admin && !adminError && repository.storageUsage && <StoragePanel load={repository.storageUsage} />}
     {admin === null ? <ActivityIndicator accessibilityLabel="Comprobando acceso de administración" /> : adminError ? <><Text accessibilityRole="alert" style={s.error}>No se pudo comprobar tu acceso de administrador.</Text><Pressable accessibilityRole="button" style={s.secondary} onPress={() => { setAdmin(null); setAdminError(false); setAdminAttempt(value => value + 1); }}><Text style={s.link}>Reintentar acceso de administrador</Text></Pressable></> : admin ? <UsersPanel repository={repository.users} onBusyChange={setLibraryBusy} onTeamsChanged={created => setTeams(current => [...(current ?? []).filter(item => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name, 'es')))} onTeamDeleted={id => { setTeams(current => current?.filter(item => item.id !== id) ?? null); if (teamParam === id) router.setParams({ team: undefined }); }} onOpenTeam={item => { setTeams(current => [...(current ?? []).filter(value => value.id !== item.id), item]); router.setParams({ team: item.id, view: 'attendance', training_id: undefined, match_id: undefined, create_training: undefined, create_match: undefined }); }} /> : <Text style={s.text}>Este apartado está disponible solo para los administradores del club.</Text>}
   </ScrollView></SafeAreaView>;
   if (team && teams) return <TeamScreen key={`${team.id}:${team.archivedAt ?? ''}`} team={team} teams={teams} repository={repository} onLeave={onLeave} isAdmin={admin === true} />;
